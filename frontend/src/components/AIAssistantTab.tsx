@@ -17,6 +17,8 @@ interface Message {
   content: string;
 }
 
+const API_URL = 'https://shiporsink-ai-api.vercel.app/api/chat';
+
 export default function AIAssistantTab({ project, stakeholders, analytics }: AIAssistantTabProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
@@ -24,100 +26,103 @@ export default function AIAssistantTab({ project, stakeholders, analytics }: AIA
 
   useEffect(() => {
     generateEmpoweringStatement();
-  }, [stakeholders, analytics]);
+  }, []);
 
-  const generateEmpoweringStatement = () => {
-    const engagementLevel = analytics ? Number(analytics.engagementLevel) : 0;
-    const riskLevel = analytics ? Number(analytics.riskAssessment) : 0;
+  const buildProjectContext = () => {
+    return {
+      projectName: project.name,
+      status: project.status,
+      riskLevel: analytics ? Number(analytics.riskAssessment) : 0,
+      totalEngagement: analytics ? Number(analytics.engagementLevel) : 0,
+      stakeholders: stakeholders.map(s => ({
+        name: s.name,
+        role: s.role,
+        engagement: Number(s.engagementScore),
+        performance: Number(s.performanceScore),
+        comments: s.comments || ''
+      }))
+    };
+  };
+
+  const generateEmpoweringStatement = async () => {
     const stakeholderCount = stakeholders.length;
-
-    let statement = '';
-
+    
     if (stakeholderCount === 0) {
-      statement = "🚀 Ready to set sail! Start by adding stakeholders to your project. Every great change begins with understanding who's on board.";
-    } else if (riskLevel >= 75) {
-      statement = "⚓ Navigating rough waters! Your stakeholder engagement needs attention. Focus on building stronger connections and addressing concerns. Remember, every challenge is an opportunity for growth.";
-    } else if (riskLevel >= 50) {
-      statement = "🌊 Steady as she goes! You're making progress, but there's room to strengthen stakeholder engagement. Consider one-on-one check-ins to boost involvement.";
-    } else if (riskLevel >= 25) {
-      statement = "⛵ Smooth sailing! Your stakeholders are engaged and the project is on track. Keep up the momentum with regular communication and recognition.";
-    } else {
-      statement = "🎉 Full speed ahead! Excellent stakeholder engagement! Your change initiative is thriving. This is the kind of momentum that drives successful transformation.";
+      setMessages([{ 
+        role: 'assistant', 
+        content: "🚀 Ready to set sail! Start by adding stakeholders to your project. Every great change begins with understanding who's on board. Once you add stakeholders and rate their engagement, I can provide personalized ADKAR-based coaching to help you navigate your change initiative." 
+      }]);
+      return;
     }
 
-    const avgEngagement = stakeholderCount > 0
-      ? stakeholders.reduce((sum, s) => sum + Number(s.engagementScore), 0) / stakeholderCount
-      : 0;
+    setIsGenerating(true);
+    
+    try {
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          question: "Give me a brief empowering status update on my project. What's going well and what should I focus on? Keep it to 2-3 short paragraphs.",
+          projectContext: buildProjectContext()
+        })
+      });
 
-    if (avgEngagement < 50 && stakeholderCount > 0) {
-      statement += "\n\n💡 Tip: Consider hosting a stakeholder workshop to address concerns and build buy-in.";
-    } else if (avgEngagement >= 75) {
-      statement += "\n\n✨ Your high engagement levels show strong leadership. Share your success strategies with other change leaders!";
+      const data = await response.json();
+      
+      if (data.error) {
+        setMessages([{ role: 'assistant', content: "I'm having trouble connecting right now. Please try asking a question below." }]);
+      } else {
+        setMessages([{ role: 'assistant', content: data.response }]);
+      }
+    } catch (error) {
+      setMessages([{ role: 'assistant', content: "I'm having trouble connecting right now. Please try asking a question below." }]);
     }
-
-    setMessages([{ role: 'assistant', content: statement }]);
+    
+    setIsGenerating(false);
   };
 
   const handleSendMessage = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() || isGenerating) return;
 
     const userMessage = input.trim();
     setInput('');
     setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
     setIsGenerating(true);
 
-    setTimeout(() => {
-      const response = generateAIResponse(userMessage);
-      setMessages(prev => [...prev, { role: 'assistant', content: response }]);
-      setIsGenerating(false);
-    }, 1000);
-  };
+    try {
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          question: userMessage,
+          projectContext: buildProjectContext()
+        })
+      });
 
-  const generateAIResponse = (question: string): string => {
-    const lowerQuestion = question.toLowerCase();
-    const engagementLevel = analytics ? Number(analytics.engagementLevel) : 0;
-    const riskLevel = analytics ? Number(analytics.riskAssessment) : 0;
-    const stakeholderCount = stakeholders.length;
-
-    if (lowerQuestion.includes('risk') || lowerQuestion.includes('danger')) {
-      if (riskLevel >= 75) {
-        return "Your project currently shows high risk (75%+) due to low stakeholder engagement. I recommend: 1) Schedule immediate one-on-one meetings with key stakeholders, 2) Identify and address specific concerns, 3) Create a communication plan to increase touchpoints. Would you like specific strategies for any of these areas?";
-      } else if (riskLevel >= 50) {
-        return "Your project has moderate risk (50-75%). To improve: 1) Increase communication frequency, 2) Celebrate small wins to build momentum, 3) Identify champions who can influence others. The good news is you're in a position to turn this around quickly!";
+      const data = await response.json();
+      
+      if (data.error) {
+        setMessages(prev => [...prev, { role: 'assistant', content: "Sorry, I encountered an error. Please try again." }]);
       } else {
-        return "Great news! Your project shows low risk levels. Your stakeholder engagement is strong. Continue your current approach and maintain regular check-ins to sustain this positive trajectory.";
+        setMessages(prev => [...prev, { role: 'assistant', content: data.response }]);
       }
+    } catch (error) {
+      setMessages(prev => [...prev, { role: 'assistant', content: "Sorry, I'm having trouble connecting. Please try again." }]);
     }
 
-    if (lowerQuestion.includes('engagement') || lowerQuestion.includes('involve')) {
-      return `With ${stakeholderCount} stakeholders and total engagement of ${engagementLevel}, here are my recommendations: 1) Create engagement opportunities through workshops and feedback sessions, 2) Recognize and reward active participants, 3) Make the change journey visible with progress updates. Engagement thrives on involvement and recognition!`;
-    }
-
-    if (lowerQuestion.includes('stakeholder') || lowerQuestion.includes('people')) {
-      const lowEngagement = stakeholders.filter(s => Number(s.engagementScore) < 50);
-      if (lowEngagement.length > 0) {
-        return `You have ${lowEngagement.length} stakeholder(s) with engagement below 50. Focus on these individuals: ${lowEngagement.map(s => s.name).join(', ')}. Schedule personal conversations to understand their concerns and find ways to increase their involvement.`;
-      } else {
-        return `Your stakeholders are well-engaged! Continue nurturing these relationships through regular communication, recognition of contributions, and involving them in decision-making processes.`;
-      }
-    }
-
-    if (lowerQuestion.includes('improve') || lowerQuestion.includes('better') || lowerQuestion.includes('help')) {
-      return "To improve your change management success: 1) **Communication**: Increase transparency about goals and progress, 2) **Involvement**: Give stakeholders meaningful roles in the change process, 3) **Support**: Provide training and resources, 4) **Recognition**: Celebrate contributions and milestones. Which area would you like to explore further?";
-    }
-
-    if (lowerQuestion.includes('status') || lowerQuestion.includes('how') || lowerQuestion.includes('doing')) {
-      return `Project "${project.name}" is currently ${project.status}. You have ${stakeholderCount} stakeholders with a total engagement level of ${engagementLevel}. Risk assessment: ${riskLevel}%. ${riskLevel < 50 ? 'Your project is on a positive trajectory!' : 'There are opportunities to strengthen stakeholder engagement.'}`;
-    }
-
-    return "I'm here to help with your change management project! I can provide insights on risk assessment, stakeholder engagement strategies, communication plans, and best practices. What specific aspect of your project would you like to discuss?";
+    setIsGenerating(false);
   };
 
   const suggestedQuestions = [
     "What's my current risk level?",
     "How can I improve stakeholder engagement?",
     "Which stakeholders need attention?",
-    "What's the project status?",
+    "Help me prepare for a difficult conversation",
+    "What ADKAR stage are my stakeholders in?",
   ];
 
   return (
@@ -126,9 +131,9 @@ export default function AIAssistantTab({ project, stakeholders, analytics }: AIA
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Sparkles className="w-6 h-6 text-purple-600 dark:text-purple-400" />
-            AI Change Management Assistant
+            AI Change Management Coach
           </CardTitle>
-          <CardDescription>Get empowering insights and ask questions about your project</CardDescription>
+          <CardDescription>Get ADKAR-based coaching and conversation strategies for your project</CardDescription>
         </CardHeader>
         <CardContent>
           <ScrollArea className="h-[400px] pr-4">
@@ -166,7 +171,7 @@ export default function AIAssistantTab({ project, stakeholders, analytics }: AIA
           <div className="mt-4 space-y-4">
             <div className="flex gap-2">
               <Textarea
-                placeholder="Ask me anything about your project..."
+                placeholder="Ask me anything about your change project..."
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
